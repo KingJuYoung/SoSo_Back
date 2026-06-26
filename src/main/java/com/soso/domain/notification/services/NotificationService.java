@@ -53,21 +53,28 @@ public class NotificationService {
      * [알림 이벤트 리스너]
      * 
      * 어노테이션 설명:
-     *  - @Async: 이 메소드를 메인 쓰레드가 아닌 백그라운드의 별도 '비동기 쓰레드'에서 즉시 독립적으로 실행시켜 줍니다.
-     *            재고 차감이나 발주 행위를 완료한 원래의 쓰레드가 대기(Block)하지 않고 바로 응답할 수 있게 돕습니다.
-     *  - @EventListener: 스프링 시스템 전체에 뿌려진 NotificationEvent 타입의 이벤트를 감시하고 있다가 감지되면 즉시 이 메소드를 가동시킵니다.
-     *  - @Transactional: 하나의 작업 단위(트랜잭션)로 묶어서 실행합니다. 중간에 오류가 나면 롤백해줍니다.
-     *    - propagation = Propagation.REQUIRES_NEW: 발주/재고 등의 기존 트랜잭션과 무관하게 독립적인 '새로운 트랜잭션'을 보장받습니다.
+     *  - @Async:
+     *    사용자가 재고를 차감하거나 발주를 넣는 등 주 쓰레드(Main Thread)에서 일어난 연산이
+     *    알림 저장/발송 작업으로 인해 지연(Block)되는 것을 방지합니다.
+     *    독립된 비동기 백그라운드 쓰레드 풀에서 안전하게 비동기 가동됩니다.
+     *  - @EventListener:
+     *    어플리케이션 전역에서 `publisher.publishEvent(new NotificationEvent(...))` 형태로 
+     *    발행된 이벤트를 감지하여 본 메소드를 호출시킵니다.
+     *  - @Transactional(propagation = Propagation.REQUIRES_NEW):
+     *    기존에 실행되던 트랜잭션(예: 재고 차감 비즈니스 트랜잭션)과 별개로
+     *    알림에 대한 DB 저장을 독자적인 새 트랜잭션으로 격리 및 보장하여
+     *    알림 등록에 실패하더라도 원본 발주/재고 트랜잭션이 롤백되지 않게 분리합니다.
      */
     @Async
     @EventListener
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void handleNotificationEvent(NotificationEvent event) {
         // 1. 알림 유형 매핑 및 수신 동의 여부 체크
+        //    (DB에 저장된 사용자의 매장 알림 설정에 동의(Y)했는지 체크)
         String configType = mapEventToConfigType(event.getType());
         String isEnabled = notificationDAO.checkNotificationEnabled(event.getStoreSeq(), configType);
         
-        // 수신 비동의(N) 상태라면 알림 저장 및 실시간 전송 건너뜀 (Skip)
+        // 사용자가 해당 종류의 알림 수신을 비활성화(N) 해 두었다면 작업을 패스함
         if ("N".equals(isEnabled)) {
             System.out.println("[NotificationService] 알림 발송 생략 (수신 비동의): " + event.getTitle());
             return;
@@ -83,10 +90,14 @@ public class NotificationService {
         notification.setCreatedAt(LocalDateTime.now());
         notification.setIsRead("N"); // 기본 안읽음으로 설정
 
-        // 3. DB에 안전하게 인서트 저장
+        // 3. 알림 내역을 DB 테이블(notifications)에 안전하게 인서트 저장
         notificationDAO.insertNotification(notification);
 
         // 4. 실시간 웹소켓(STOMP Broker)을 통한 화면 전송
+        // - 대상 토픽: /sub/store/{storeSeq}/notifications
+        // - 전송 방식: SimpMessagingTemplate의 convertAndSend를 사용해
+        //             스프링에 등록된 간단한 인메모리 브로커 채널로 JSON 포맷팅하여 메시지를 발행(Publish)합니다.
+        //             이를 해당 토픽을 웹소켓으로 구독하고 있던 React 프론트엔드가 감지해 수신하게 됩니다.
         String destination = "/sub/store/" + event.getStoreSeq() + "/notifications";
         messagingTemplate.convertAndSend(destination, notification);
     }

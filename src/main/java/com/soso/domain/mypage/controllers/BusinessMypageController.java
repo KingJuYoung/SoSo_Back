@@ -87,14 +87,19 @@ public class BusinessMypageController {
     }
 
     /**
-     * 🏪 다중 매장 등록 API
-     * 프론트엔드에서 보낸 매장 정보와 이미지 파일들을 받아서 저장합니다.
+     * [다중 매장(멀티 프로필) 신규 등록 API]
+     * - HTTP Method: POST
+     * - URL: /api/member/business/multiprofile/register
+     * - 데이터 송수신 방식:
+     *   프론트엔드에서 상호명, 주소 등 텍스트 데이터를 JSON 문자열 형태인 'registerData' 파트로 보내고,
+     *   매장 내부/외부 사진 파일들을 각각 'exteriorImg', 'interiorImg' 바이너리 파트로 담아
+     *   multipart/form-data 인코딩 타입으로 보냅니다.
      * 
-     * @param userSeq - 현재 로그인한 사용자의 번호 (Interceptor나 Filter에서 설정됨)
-     * @param registerData - JSON 형태의 매장 정보 문자열
-     * @param exteriorImg - 가게 외부 사진 파일 (선택)
-     * @param interiorImg - 가게 내부 사진 파일 (선택)
-     * @return 등록 성공/실패 여부와 메시지
+     * @param userSeq - 인터셉터/필터 단계에서 토큰 검증 후 추출하여 HttpServletRequest에 저장된 사장님 고유 번호
+     * @param registerData - JSON 구조의 신규 매장 기본 정보 텍스트 (상호명, 개업일자, 대표명 등)
+     * @param exteriorImg - 가게 외부 사진 (MultipartFile)
+     * @param interiorImg - 가게 내부 사진 (MultipartFile)
+     * @return 성공 여부에 따른 응답 맵({ status: "success/error", message: "설명" })
      */
     @PostMapping("/multiprofile/register")
     public ResponseEntity<Map<String, String>> registerMultiProfile(
@@ -105,17 +110,19 @@ public class BusinessMypageController {
 
         Map<String, String> response = new HashMap<>();
         try {
-            // 1. JSON 문자열로 들어온 매장 정보를 DTO 객체로 변환합니다.
+            // 1. [JSON 역직렬화 처리]
+            // - @RequestPart의 registerData 스트링을 Jackson ObjectMapper를 사용하여 
+            //   DTO 객체(BusinessMultiProfileDTO) 형태로 자바 메모리에 바인딩합니다.
             ObjectMapper objectMapper = new ObjectMapper();
             BusinessMultiProfileDTO registerDto = objectMapper.readValue(registerData, BusinessMultiProfileDTO.class);
             
-            // 2. 현재 로그인한 사장님의 번호를 DTO에 저장합니다.
+            // 2. 현재 로그인 중인 사장님 유저의 고유 시퀀스 저장
             registerDto.setUserSeq(userSeq);
 
-            // 3. 서비스(Service) 레이어에 등록 처리를 요청합니다.
+            // 3. 비즈니스 로직(사업자 인증 검증, DB 인서트, GCS 이미지 업로드)을 처리하기 위해 서비스 호출
             String result = businessMypageService.registerMultiProfile(registerDto, exteriorImg, interiorImg);
 
-            // 4. 처리 결과에 따라 응답 메시지를 작성합니다.
+            // 4. 서비스 반환 값에 따른 대응 응답 데이터 작성
             if ("success".equals(result)) {
                 response.put("status", "success");
                 response.put("message", "새로운 매장이 성공적으로 등록되었습니다.");
@@ -128,7 +135,6 @@ public class BusinessMypageController {
             }
             return ResponseEntity.ok(response);
         } catch (Exception e) {
-            // 오류 발생 시 로그를 찍고 에러 메시지를 반환합니다.
             e.printStackTrace();
             response.put("status", "error");
             response.put("message", "등록 중 오류가 발생했습니다: " + e.getMessage());

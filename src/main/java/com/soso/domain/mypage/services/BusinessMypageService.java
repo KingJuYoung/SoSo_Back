@@ -105,7 +105,7 @@ public class BusinessMypageService {
     }
 
     /**
-     * 🏪 다중 매장 등록 비즈니스 로직
+     * 다중 매장 등록 비즈니스 로직
      * DB에 매장 정보를 저장하고, 업로드된 사진 파일들을 처리합니다.
      * 
      * @param registerDto - 매장 정보 데이터 가방
@@ -117,31 +117,31 @@ public class BusinessMypageService {
     @Transactional(rollbackFor = Exception.class)
     public String registerMultiProfile(BusinessMultiProfileDTO registerDto, MultipartFile exteriorImg, MultipartFile interiorImg) throws Exception {
         
-        // 1. [사업자 번호 검증] 
-        // 새로 만든 BusinessMultiProfileDTO를 BizValidationService에 통째로 넘겨 검증합니다.
-        // 내부적으로 '중복 체크'를 건너뛰도록 설계되어 있어, 이미 등록된 사장님 번호라도 인증이 가능합니다.
+        // 1. [사업자 번호 진위인증 검사] 
+        // 국세청 진위 확인 서비스를 연동하여 대표명, 상호명, 개업일, 등록번호 진위를 조회합니다.
+        // 다중 매장 등록(멀티 프로필)이므로 기존 회원 여부 중복 검사 로직을 우회하여 통과 가능케 설정합니다.
         boolean isValid = bizValidationService.validateBusiness(registerDto);
         
         if (!isValid) {
-            // 국세청 데이터와 일치하지 않는 경우 "invalidBizInfo"를 반환하여 프론트에서 알 수 있게 합니다.
+            // 정보 불일치 시
             return "invalidBizInfo";
         }
 
-        // 2. [매장 정보 저장] 검증이 통과되면 stores 테이블에 새로운 매장 정보를 Insert 합니다.
-        // MyBatis의 useGeneratedKeys 설정을 통해 생성된 storeSeq가 registerDto에 자동으로 채워집니다.
+        // 2. [신규 매장 테이블 insert]
+        // MyBatis의 useGeneratedKeys 설정을 활용해 신규 insert 후 자동 할당된 storeSeq PK 키값을 자바 객체에 돌려받습니다.
         int result = businessMypageDAO.insertStore(registerDto);
 
         if (result > 0) {
-            // DB 저장 후 생성된 매장 번호와 사장님 회원 번호를 가져옵니다.
+            // DB에 등록되어 생성된 새 매장 번호를 획득합니다.
             Long storeSeq = registerDto.getStoreSeq();
             Integer userSeq = registerDto.getUserSeq().intValue();
 
-            // 3. [파일 업로드] 가게 외부 사진이 있다면 GCS(구글 클라우드)에 업로드하고 DB에 기록합니다.
+            // 3. [가게 외관 파일 GCS 업로드 및 DB 메타데이터 저장]
             if (exteriorImg != null && !exteriorImg.isEmpty()) {
                 fileService.uploadToGcsAndGetUrlWithBoardSeq(exteriorImg, userSeq, "STORE_IMAGE", storeSeq.intValue());
             }
 
-            // 4. [파일 업로드] 가게 내부 사진이 있다면 동일한 방식으로 처리합니다.
+            // 4. [가게 내부 파일 GCS 업로드 및 DB 메타데이터 저장]
             if (interiorImg != null && !interiorImg.isEmpty()) {
                 fileService.uploadToGcsAndGetUrlWithBoardSeq(interiorImg, userSeq, "STORE_IMAGE", storeSeq.intValue());
             }
@@ -149,7 +149,7 @@ public class BusinessMypageService {
             return "success";
         }
         
-        // 저장이 실패한 경우 (MyBatis result가 0인 경우)
+        // 데이터 인서트 실패 시
         return "fail";
     }
 

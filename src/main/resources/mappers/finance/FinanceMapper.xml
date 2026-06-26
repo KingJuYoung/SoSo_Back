@@ -2,6 +2,14 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="FinanceMapper">
 
+    <!-- 
+        [1] getFinanceList: 조건 범위 및 구분값에 따른 장부 내역 목록 획득
+        - parameter: Map
+        - resultType: FinanceDTO
+        - 설명: 시작 날짜(startDate) 및 종료 날짜(endDate) 조건이 파라미터로 존재할 때만 
+                SQL 비교 연산자(>=, <=)가 실행되도록 합니다. XML 파싱 보호를 위해 비교 연산자는 
+                이스케이프 문자(&gt;=, &lt;=)를 사용하였습니다.
+    -->
     <select id="getFinanceList" parameterType="map" resultType="com.soso.domain.finance.dto.FinanceDTO">
         SELECT 
             finance_seq AS financeSeq,
@@ -26,6 +34,14 @@
         ORDER BY target_date DESC, finance_seq DESC
     </select>
 
+    <!-- 
+        [2] getDailySummary: 캘린더용 일별 매출/지출 집계 조회
+        - parameter: Map
+        - resultType: Map
+        - 설명: GROUP BY target_date를 적용해 일자별로 데이터를 묶은 뒤, 
+                CASE WHEN 문법을 활용해 해당 일자의 수익(INCOME) 금액 합계(totalIncome)와 
+                지출(EXPENSE) 금액 합계(totalExpense)를 연산하여 반환합니다.
+    -->
     <select id="getDailySummary" parameterType="map" resultType="map">
         SELECT 
             target_date AS targetDate,
@@ -38,6 +54,10 @@
         ORDER BY target_date ASC
     </select>
     
+    <!-- 
+        [3] insertFinance: 장부 내역 등록
+        - parameter: FinanceDTO
+    -->
     <insert id="insertFinance" parameterType="com.soso.domain.finance.dto.FinanceDTO">
         INSERT INTO finances (
             user_seq, type, amount, category, description, target_date, created_at
